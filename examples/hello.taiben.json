@@ -1,0 +1,45 @@
+{
+  "kind": "taiben/flow",
+  "version": 1,
+  "name": "演示：Win+R 打开控制台，写文件并验证字节",
+  "description": "真实按键走一遍：Win+R → cmd → 写文件。第 5 步会按字节验证文件内容——多一个空格就会失败，而不是「看起来成功」。",
+  "stepTimeoutMs": 15000,
+  "steps": [
+    {
+      "note": "打开运行框",
+      "action": { "kind": "keys", "keys": "win+r" }
+    },
+    {
+      "note": "运行框里输入 cmd",
+      "pre": { "kind": "foreground", "match": "运行|Run" },
+      "action": { "kind": "text", "text": "cmd" }
+    },
+    {
+      "note": "按回车启动控制台",
+      "pre": { "kind": "foreground", "match": "运行|Run" },
+      "action": { "kind": "keys", "keys": "enter" }
+    },
+    {
+      "note": "在控制台里写文件（注意 > 紧贴内容）",
+      "pre": {
+        "kind": "foreground",
+        "match": "CASCADIA_HOSTING_WINDOW_CLASS|ConsoleWindowClass"
+      },
+      "action": {
+        "kind": "text",
+        "text": "echo Hello World>Desktop\\taiben-hello.txt",
+        "submit": "Enter"
+      }
+    },
+    {
+      "note": "验证文件真实内容（这一条才是台本的意义）",
+      "pre": { "kind": "foreground", "match": "CASCADIA_HOSTING_WINDOW_CLASS|ConsoleWindowClass" },
+      "action": { "kind": "sleep", "ms": 300 },
+      "expect": {
+        "kind": "file",
+        "path": "%USERPROFILE%\\Desktop\\taiben-hello.txt",
+        "equals": "Hello World\r\n"
+      }
+    }
+  ]
+}

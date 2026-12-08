@@ -1,0 +1,31 @@
+[package]
+name = "taiben"
+version = "0.8.0"
+edition = "2024"
+description = "台本：声明式动作编排引擎（前置条件 → 动作 → 期望），跑完自证成功"
+license = "MIT"
+
+[lib]
+name = "taiben"
+path = "src/lib.rs"
+
+[[bin]]
+name = "taiben"
+path = "src/main.rs"
+
+[dependencies]
+# 流程文件与日志用 JSON，不引入更多序列化层
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 按键注入（Windows 底层走 SendInput）
+enigo = "0.6.1"
+# 剪贴板：整段粘贴用，以及"备份→写入→粘贴→还原"
+arboard = "3"
+png = "0.18"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

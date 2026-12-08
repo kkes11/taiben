@@ -1,0 +1,68 @@
+{
+  "kind": "taiben/flow",
+  "version": 3,
+  "name": "新期望：剪贴板 + 进程（全程不碰键盘）",
+  "description": "演示 expect.clipboard / expect.process。注意：会写入你的剪贴板，跑之前别把重要内容放在剪贴板里。第 4 步复制一份 ping 到唯一名字——直接用系统 ping 会和别人的 ping 撞名，实测会让最后一步白等 15 秒超时。",
+  "steps": [
+    {
+      "note": "把标记放进剪贴板，并立刻自证",
+      "action": { "kind": "clipboard", "text": "taiben-v0.4-clip-123" },
+      "expect": { "kind": "clipboard", "equals": "taiben-v0.4-clip-123" }
+    },
+    {
+      "note": "用另一个程序读剪贴板当独立证据（不靠我自己记录）",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": {
+        "kind": "shell",
+        "program": "powershell.exe",
+        "args": ["-NoProfile", "-Command", "Get-Clipboard"],
+        "stdoutContains": "taiben-v0.4-clip-123"
+      }
+    },
+    {
+      "note": "中文也要能原样往返（剪贴板走 UTF-16，不经控制台代码页）",
+      "action": { "kind": "clipboard", "text": "中文标记-台本" },
+      "expect": { "kind": "clipboard", "equals": "中文标记-台本" }
+    },
+    {
+      "note": "复制一份 ping 到唯一名字（避免和别人的 ping 撞名），并确认复制成功",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "copy /y %SYSTEMROOT%\\System32\\PING.EXE %TEMP%\\taiben-probe.exe >nul"]
+      },
+      "expect": { "kind": "file", "path": "%TEMP%\\taiben-probe.exe" }
+    },
+    {
+      "note": "后台启动它（约 2 秒，不等它）",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "%TEMP%\\taiben-probe.exe -n 3 127.0.0.1 >nul"],
+        "wait": false
+      }
+    },
+    {
+      "note": "等它真的起来（以前只能靠 sleep 猜）",
+      "pre": {
+        "kind": "until",
+        "expect": { "kind": "process", "name": "taiben-probe" },
+        "timeoutMs": 5000,
+        "intervalMs": 100
+      },
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": { "kind": "process", "name": "taiben-probe" }
+    },
+    {
+      "note": "再等它自己退出（不杀任何进程）",
+      "pre": {
+        "kind": "until",
+        "expect": { "kind": "process", "name": "taiben-probe", "running": false },
+        "timeoutMs": 15000,
+        "intervalMs": 200
+      },
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": { "kind": "process", "name": "taiben-probe", "running": false }
+    }
+  ]
+}

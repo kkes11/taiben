@@ -1,0 +1,53 @@
+{
+  "kind": "taiben/flow",
+  "version": 1,
+  "name": "无人值守：先清场 → 异步写文件 → 等到它出现 → 用另一个命令验证",
+  "description": "全程不碰键盘。演示四样能力：shell 清场、shell 后台启动、pre.until 通用等待、expect.shell 独立证据通道。第 1 步不能省——不删旧文件的话，「等到它出现」会被上一轮的残留骗过，第 2 步会在 1 毫秒内假通过。",
+  "stepTimeoutMs": 15000,
+  "steps": [
+    {
+      "note": "先清场：删掉上次的残留，并确认真的没了",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "del /q %TEMP%\\taiben-headless.txt 2>nul & exit /b 0"]
+      },
+      "expect": {
+        "kind": "file",
+        "path": "%TEMP%\\taiben-headless.txt",
+        "exists": false
+      }
+    },
+    {
+      "note": "后台启动一个「1 秒后才写文件」的命令（不等待它）",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "ping -n 3 127.0.0.1 >nul & echo headless-ok>%TEMP%\\taiben-headless.txt"],
+        "wait": false
+      }
+    },
+    {
+      "note": "等到文件真的出现（这一步以前只能靠 sleep 猜）",
+      "pre": {
+        "kind": "until",
+        "expect": { "kind": "file", "path": "%TEMP%\\taiben-headless.txt" },
+        "timeoutMs": 8000,
+        "intervalMs": 200
+      },
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": { "kind": "file", "path": "%TEMP%\\taiben-headless.txt" }
+    },
+    {
+      "note": "用另一个程序读它当证据（不靠我自己记录）",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "type %TEMP%\\taiben-headless.txt"],
+        "exitCode": 0,
+        "stdoutContains": "headless-ok"
+      }
+    }
+  ]
+}

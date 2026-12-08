@@ -1,0 +1,39 @@
+{
+  "kind": "taiben/flow",
+  "version": 2,
+  "name": "组合：先清场 → 引用子流程 → 用另一份子流程断言",
+  "description": "演示 use：主流程只写「做什么」，具体动作与自证都在子流程里。全程不碰键盘。",
+  "steps": [
+    {
+      "note": "先删掉旧标记（不然子流程可能继承上一次的运气）",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "del /q %TEMP%\\taiben-subflag.txt 2>nul & exit /b 0"]
+      },
+      "expect": {
+        "kind": "file",
+        "path": "%TEMP%\\taiben-subflag.txt",
+        "exists": false
+      }
+    },
+    {
+      "note": "引用「写并自证」的子流程",
+      "action": { "kind": "use", "flow": "common/ensure-flag.taiben.json" }
+    },
+    {
+      "note": "引用「只断言」的子流程（可复用断言库）",
+      "action": { "kind": "use", "flow": "common/assert-subflag.taiben.json" }
+    },
+    {
+      "note": "主流程自己的收尾检查",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "type %TEMP%\\taiben-subflag.txt"],
+        "stdoutContains": "sub-ok"
+      }
+    }
+  ]
+}

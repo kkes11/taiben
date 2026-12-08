@@ -1,0 +1,21 @@
+{
+  "kind": "taiben/flow",
+  "version": 1,
+  "name": "反例：`echo X > file` 会多一个尾随空格",
+  "description": "这份流程是**故意写错的**。它验证台本能不能自己发现「看起来成功但字节不对」。",
+  "stepTimeoutMs": 15000,
+  "steps": [
+    { "note": "打开运行框", "action": { "kind": "keys", "keys": "win+r" } },
+    { "note": "输入 cmd", "pre": { "kind": "foreground", "match": "运行|Run" },
+      "action": { "kind": "text", "text": "cmd" } },
+    { "note": "回车", "pre": { "kind": "foreground", "match": "运行|Run" },
+      "action": { "kind": "keys", "keys": "enter" } },
+    { "note": "写文件：注意这里有空格（故意的）",
+      "pre": { "kind": "foreground", "match": "CASCADIA_HOSTING_WINDOW_CLASS|ConsoleWindowClass" },
+      "action": { "kind": "text", "text": "echo Hello World >Desktop\\taiben-wrong.txt", "submit": "Enter" } },
+    { "note": "期望 13 字节——应该失败",
+      "pre": { "kind": "foreground", "match": "CASCADIA_HOSTING_WINDOW_CLASS|ConsoleWindowClass" },
+      "action": { "kind": "sleep", "ms": 300 },
+      "expect": { "kind": "file", "path": "%USERPROFILE%\\Desktop\\taiben-wrong.txt", "equals": "Hello World\r\n" } }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "taiben/flow",
+  "version": 2,
+  "name": "反例：故意把标记写成错的，让子流程的断言失败",
+  "description": "证明「子流程失败会传出来，并且指出是哪份子流程的第几步」——不是只报主流程第 2 步。",
+  "steps": [
+    {
+      "note": "写一个错误的内容",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "echo WRONG>%TEMP%\\taiben-subflag.txt"],
+        "expectExitCode": 0
+      },
+      "expect": {
+        "kind": "file",
+        "path": "%TEMP%\\taiben-subflag.txt",
+        "equals": "WRONG\r\n"
+      }
+    },
+    {
+      "note": "引用断言子流程：它应该在这里失败",
+      "action": { "kind": "use", "flow": "common/assert-subflag.taiben.json" }
+    }
+  ]
+}

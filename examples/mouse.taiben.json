@@ -1,0 +1,11 @@
+{
+  "kind": "taiben/flow",
+  "version": 1,
+  "name": "演示：鼠标移动与滚动（不点击）",
+  "description": "只移动光标和滚轮，不产生点击。点击是不可逆动作，示例里不给。",
+  "steps": [
+    { "note": "移到左上区域", "action": { "kind": "move", "x": 200, "y": 200 } },
+    { "note": "移到中间", "action": { "kind": "move", "x": 800, "y": 500 } },
+    { "note": "往上滚 2 格（正数是往下）", "action": { "kind": "scroll", "notches": -2 } }
+  ]
+}

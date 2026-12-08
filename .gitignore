@@ -1,0 +1,14 @@
+target-test-tmp/
+*.taiben.json.bak
+
+# 备用构建目录
+_build/
+
+# 构建产物与二进制（防一次 git add -A 把 exe 推上去）
+/target/
+*.exe
+*.pdb
+*.bak
+
+# 本机构建目录配置（含绝对路径，不该进仓库）
+.cargo/config.toml

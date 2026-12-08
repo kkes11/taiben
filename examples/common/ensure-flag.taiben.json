@@ -1,0 +1,33 @@
+{
+  "kind": "taiben/flow",
+  "version": 2,
+  "name": "子流程：写标记文件并自证内容",
+  "description": "被 composed.taiben.json 用 use 引用。只用 shell + expect，不碰键盘，可无人值守。",
+  "steps": [
+    {
+      "note": "写标记文件（注意 > 前面没有空格：多一个空格就多一个字节）",
+      "action": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "echo sub-ok>%TEMP%\\taiben-subflag.txt"],
+        "expectExitCode": 0
+      },
+      "expect": {
+        "kind": "file",
+        "path": "%TEMP%\\taiben-subflag.txt",
+        "equals": "sub-ok\r\n"
+      }
+    },
+    {
+      "note": "用另一个命令读它当独立证据",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "type %TEMP%\\taiben-subflag.txt"],
+        "exitCode": 0,
+        "stdoutContains": "sub-ok"
+      }
+    }
+  ]
+}

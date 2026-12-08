@@ -1,0 +1,18 @@
+{
+  "kind": "taiben/flow",
+  "version": 3,
+  "name": "反例：剪贴板内容不对，必须失败",
+  "description": "证明「写了就算成功」不成立：第 2 步的期望与剪贴板实际内容不符，流程必须失败并退出码 1。",
+  "steps": [
+    {
+      "note": "先放一个已知内容",
+      "action": { "kind": "clipboard", "text": "WRONG-CONTENT" },
+      "expect": { "kind": "clipboard", "equals": "WRONG-CONTENT" }
+    },
+    {
+      "note": "断言它是别的内容：这里必须失败",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": { "kind": "clipboard", "equals": "期望的内容" }
+    }
+  ]
+}

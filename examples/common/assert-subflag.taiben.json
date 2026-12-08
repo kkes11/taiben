@@ -1,0 +1,19 @@
+{
+  "kind": "taiben/flow",
+  "version": 2,
+  "name": "子流程：断言标记文件的内容",
+  "description": "只有断言、没有动作。可复用的「断言库」写法：谁引用它，谁就要负责让条件成立。",
+  "steps": [
+    {
+      "note": "标记文件的内容必须是 sub-ok",
+      "action": { "kind": "sleep", "ms": 1 },
+      "expect": {
+        "kind": "shell",
+        "program": "cmd.exe",
+        "args": ["/c", "type %TEMP%\\taiben-subflag.txt"],
+        "exitCode": 0,
+        "stdoutContains": "sub-ok"
+      }
+    }
+  ]
+}
