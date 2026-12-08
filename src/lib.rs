@@ -18,6 +18,7 @@ pub mod deliver;
 pub mod flow;
 pub mod compose;
 pub mod explain;
+pub mod safety;
 pub mod expect;
 pub mod runner;
 pub mod shot;

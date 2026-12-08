@@ -18,6 +18,7 @@ use taiben::env::InputEnv;
 use taiben::input::win;
 use taiben::pattern::WindowPattern;
 use taiben::runner::{self, RunOptions, RunReport};
+use taiben::safety;
 
 const USAGE: &str = "\
 台本（taiben）：声明式动作编排引擎
@@ -28,13 +29,14 @@ const USAGE: &str = "\
                                     截图（全屏，或只截匹配到的那个窗口）
   taiben explain <流程文件>         把展开后的真实动作摆出来（不执行）
   taiben validate <流程文件>        只解析与校验，不执行
-  taiben run <流程文件> [--dry-run] [--json] [--from <步号>]
+  taiben run <流程文件> [--dry-run] [--json] [--from <步号>] [--yes]
 
 选项:
   --match <模式>   额外按模式列出匹配窗口（支持 A|B 多候选）
   --dry-run        执行到「探测完环境」为止，不真的注入
   --json           以 JSON 输出结果（便于脚本处理）
   --from <步号>    run 专用：从第 N 步开始跑（1 起算），前面的步骤标记「跳过」不执行。
+  --yes            确认执行「危险」步骤（删除/结束进程/点在光标当前位置）。不给就跑不了。
                    调试长流程时改第 8 步不必重跑前 7 步。
   --window <模式>  shot 专用：只截匹配到的窗口（被遮挡也能截），不传则截全屏
   --out <路径>     shot 专用：输出 PNG 路径，默认写到临时目录
@@ -288,6 +290,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
     };
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let as_json = args.iter().any(|a| a == "--json");
+    let yes = args.iter().any(|a| a == "--yes");
     let from = match arg_value(args, "--from") {
         None => None,
         Some(s) => match s.parse::<usize>() {
@@ -307,6 +310,34 @@ fn cmd_run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    // 跑之前把风险摆出来：危险步骤没有 --yes 就不跑。
+    // 理由：shell 会真的执行程序、click 会真的点下去，而这两件事都没有撤销。
+    let findings = safety::scan(&flow);
+    let dangerous: Vec<&safety::Finding> =
+        findings.iter().filter(|f| f.risk == safety::Risk::Dangerous).collect();
+    if !findings.is_empty() {
+        // --json 时走 stderr：不能因为"输出给脚本"就把风险藏起来
+        let mut text = format!("⚠ 这份流程有 {} 步需要留意：\n", findings.len());
+        for f in &findings {
+            text.push_str(&format!(
+                "     [{:>2}] {} · {} —— {}\n",
+                f.step,
+                f.risk.label(),
+                f.what,
+                f.why
+            ));
+        }
+        if as_json { eprint!("{text}"); } else { print!("{text}"); }
+    }
+    if !dangerous.is_empty() && !dry_run && !yes {
+        eprintln!(
+            "  ❌ 其中有 {} 步属于「危险」：可能删除/移动文件、结束进程，或点在不可预知的位置。",
+            dangerous.len()
+        );
+        eprintln!("     确认要跑就加 --yes；只想看它会做什么，先 explain 或 --dry-run。");
+        return ExitCode::FAILURE;
+    }
 
     if !as_json {
         let composed = flow.steps.iter().filter(|s| s.origin.is_some()).count();

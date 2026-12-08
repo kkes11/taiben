@@ -55,6 +55,12 @@ pub fn render(flow: &Flow) -> String {
             describe_pre(&step.pre, step.action.needs_window())
         ));
         out.push_str(&format!("     动作：{}\n", describe_action(&step.action)));
+        // 风险不藏在细节里：explain 本来就是"跑之前看一眼"的工具，
+        // 危险/注意的动作要在这里就显形。
+        let (risk, why) = crate::safety::classify_action(&step.action);
+        if risk != crate::safety::Risk::Safe {
+            out.push_str(&format!("     ⚠ {}：{}\n", risk.label(), why));
+        }
         out.push_str(&format!("     期望：{}\n", describe_expect(&step.expect)));
     }
 
@@ -138,7 +144,7 @@ fn describe_pre(pre: &Pre, needs_window: bool) -> String {
     }
 }
 
-fn describe_action(action: &Action) -> String {
+pub fn describe_action(action: &Action) -> String {
     match action {
         Action::Text { text, submit } => {
             let t = if text.chars().count() > 60 {
