@@ -647,7 +647,8 @@ mod tests {
         assert!(!is_follow_focus(0), "0 是'拿不到窗口'，不能当成跟随");
         assert!(!is_follow_focus(12345));
         // 哨兵必须是负数：真实 HWND 不会是负的
-        assert!(FOLLOW_FOCUS < 0);
+        // 编译期就能检查的不变量，不用运行时断言
+        const _: () = assert!(FOLLOW_FOCUS < 0);
     }
 
     #[test]

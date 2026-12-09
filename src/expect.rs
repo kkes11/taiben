@@ -41,9 +41,9 @@ pub fn show_invisible(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
-            '\r' => out.push_str("␍"),
-            '\n' => out.push_str("␊"),
-            '\t' => out.push_str("⇥"),
+            '\r' => out.push('␍'),
+            '\n' => out.push('␊'),
+            '\t' => out.push('⇥'),
             ' ' => out.push('␠'),
             c => out.push(c),
         }
@@ -148,17 +148,16 @@ fn check_shell(
     if r.timed_out {
         return Outcome::fail(format!("命令超时（{timeout_ms} ms）：{program}"));
     }
-    if let Some(code) = want_exit {
-        if r.exit_code != Some(code) {
+    if let Some(code) = want_exit
+        && r.exit_code != Some(code) {
             return Outcome::fail(format!(
                 "退出码 {:?} != 期望 {code}；stderr={:?}",
                 r.exit_code,
                 show_invisible(&r.stderr)
             ));
         }
-    }
-    if let Some(needle) = stdout_contains {
-        if !r.stdout.contains(needle) {
+    if let Some(needle) = stdout_contains
+        && !r.stdout.contains(needle) {
             return Outcome::fail(format!(
                 "stdout 不含 {:?}；实际 stdout={:?}（退出码 {:?}）",
                 show_invisible(needle),
@@ -166,16 +165,14 @@ fn check_shell(
                 r.exit_code
             ));
         }
-    }
-    if let Some(want) = stdout_equals {
-        if r.stdout != want {
+    if let Some(want) = stdout_equals
+        && r.stdout != want {
             return Outcome::fail(format!(
                 "stdout 不等于期望；期望 {:?}，实际 {:?}",
                 show_invisible(want),
                 show_invisible(&r.stdout)
             ));
         }
-    }
 
     Outcome::pass(format!(
         "命令通过：退出码 {:?}，stdout {:?}",

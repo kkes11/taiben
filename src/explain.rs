@@ -127,11 +127,10 @@ fn shell_line(program: &str, args: &[String], cwd: Option<&str>) -> String {
 /// 披露既然是我唯一的安全机制，就不能漏这两处。
 pub fn hidden_commands(step: &Step) -> Vec<String> {
     let mut out = Vec::new();
-    if let Pre::Until { expect, .. } = &step.pre {
-        if let Expect::Shell { program, args, cwd, .. } = expect {
+    if let Pre::Until { expect, .. } = &step.pre
+        && let Expect::Shell { program, args, cwd, .. } = expect {
             out.push(format!("等待时执行：{}", shell_line(program, args, cwd.as_deref())));
         }
-    }
     if let Expect::Shell { program, args, cwd, .. } = &step.expect {
         out.push(format!("验证时执行：{}", shell_line(program, args, cwd.as_deref())));
     }

@@ -62,6 +62,11 @@ impl WindowPattern {
     }
 
     /// 候选数量。
+    /// 有没有候选。与 `len` 配对（clippy 要求有 `len` 就该有 `is_empty`）。
+    pub fn is_empty(&self) -> bool {
+        self.needles.is_empty()
+    }
+
     pub fn len(&self) -> usize {
         self.needles.len()
     }

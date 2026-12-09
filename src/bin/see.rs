@@ -87,11 +87,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     };
 
     let scaled = bmp.scale(scale);
-    if let Some(dir) = out.parent() {
-        if !dir.as_os_str().is_empty() {
+    if let Some(dir) = out.parent()
+        && !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir).map_err(|e| format!("建输出目录失败：{e}"))?;
         }
-    }
     scaled
         .save_png(&out)
         .map_err(|e| format!("写 PNG 失败（{}）：{e}", out.display()))?;

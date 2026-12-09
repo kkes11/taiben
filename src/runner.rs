@@ -147,8 +147,8 @@ pub fn run(flow: &Flow, opts: &RunOptions) -> RunReport {
     let mut ok = true;
 
     // `--from` 越界直接报错：静默按 1 处理会让人以为"从中间跑了"，实际跑的是全场。
-    if let Some(from) = opts.from {
-        if from == 0 || from > flow.steps.len() {
+    if let Some(from) = opts.from
+        && (from == 0 || from > flow.steps.len()) {
             return RunReport {
                 flow_name: flow.name.clone(),
                 steps: vec![],
@@ -160,7 +160,6 @@ pub fn run(flow: &Flow, opts: &RunOptions) -> RunReport {
                 )),
             };
         }
-    }
     let first = opts.from.unwrap_or(1);
 
     for (i, step) in flow.steps.iter().enumerate() {
@@ -477,15 +476,14 @@ fn do_action(
             if r.timed_out {
                 return Err(format!("命令超时（{timeout} ms）已被终止：{program}"));
             }
-            if let Some(code) = expect_exit_code {
-                if r.exit_code != Some(*code) {
+            if let Some(code) = expect_exit_code
+                && r.exit_code != Some(*code) {
                     return Err(format!(
                         "命令退出码 {:?} != 期望 {code}；stderr：{}",
                         r.exit_code,
                         r.stderr.trim()
                     ));
                 }
-            }
             Ok(None)
         }
 
@@ -515,11 +513,10 @@ fn do_action(
 
         Action::Keys { keys } => {
             let hwnd = target.ok_or("这个动作需要目标窗口，但前置条件没解析出来")?;
-            if let Some(env) = env {
-                if let Some(note) = deliver::keys_risk_note(env) {
+            if let Some(env) = env
+                && let Some(note) = deliver::keys_risk_note(env) {
                     eprintln!("    · 注意：{note}");
                 }
-            }
             deliver::deliver_keys(hwnd, keys)?;
             Ok(Some(Delivery::Keys))
         }

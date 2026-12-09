@@ -185,14 +185,13 @@ fn parse_main_key(s: &str) -> Result<Key, InputError> {
     }
 
     // F1–F24
-    if let Some(rest) = lower.strip_prefix('f') {
-        if let Ok(n) = rest.parse::<usize>() {
+    if let Some(rest) = lower.strip_prefix('f')
+        && let Ok(n) = rest.parse::<usize>() {
             if (1..=F_KEYS.len()).contains(&n) {
-                return Ok(F_KEYS[n - 1].clone());
+                return Ok(F_KEYS[n - 1]);
             }
             return Err(format!("功能键只支持 F1–F24，你写的是 F{n}"));
         }
-    }
 
     // 单字符（字母、数字、符号、中文标点）
     let mut chars = s.chars();

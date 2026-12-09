@@ -242,16 +242,16 @@ pub fn inject_combo(
     wait_for_target(target, stop, paused)?;
 
     for m in &combo.modifiers {
-        enigo.key(m.clone(), Direction::Press).map_err(|e| format!("按下修饰键失败：{e}"))?;
+        enigo.key(*m, Direction::Press).map_err(|e| format!("按下修饰键失败：{e}"))?;
     }
 
     let main_result = enigo
-        .key(combo.key.clone(), Direction::Click)
+        .key(combo.key, Direction::Click)
         .map_err(|e| format!("按下主键失败：{e}"));
 
     // 无论主键是否成功，都必须释放修饰键，否则键盘会"卡住"
     for m in combo.modifiers.iter().rev() {
-        let _ = enigo.key(m.clone(), Direction::Release);
+        let _ = enigo.key(*m, Direction::Release);
     }
 
     main_result

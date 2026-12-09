@@ -96,8 +96,10 @@ pub struct Step {
 /// 台本把它定义成"能否解析出交付目标"，所以只有一种正确判定：**看前台**。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[derive(Default)]
 pub enum Pre {
     /// 不等
+    #[default]
     None,
     /// 固定延时
     Sleep { ms: u64 },
@@ -127,11 +129,6 @@ pub enum Pre {
     },
 }
 
-impl Default for Pre {
-    fn default() -> Self {
-        Pre::None
-    }
-}
 
 /// 动作。
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -265,7 +262,9 @@ impl Action {
 /// 因为**没有期望的步骤只能靠人看**，那正是这个项目要解决的问题。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[derive(Default)]
 pub enum Expect {
+    #[default]
     None,
     /// 检查文件。默认**按字节精确比较**，不吃"看起来一样"这一套。
     File {
@@ -344,11 +343,6 @@ pub enum Expect {
     },
 }
 
-impl Default for Expect {
-    fn default() -> Self {
-        Expect::None
-    }
-}
 
 /// 解析流程文件。
 ///
@@ -465,11 +459,10 @@ impl Flow {
                             "第 {n} 步 action.text 既没有文本也没有 submit：这一步什么都不会做"
                         ));
                     }
-                    if !submit.is_empty() {
-                        if let Err(e) = crate::input::combo::parse(submit) {
+                    if !submit.is_empty()
+                        && let Err(e) = crate::input::combo::parse(submit) {
                             issues.push(format!("第 {n} 步 action.submit 无法解析：{e}"));
                         }
-                    }
                 }
                 Action::Keys { keys } => {
                     if let Err(e) = crate::input::combo::parse(keys) {
@@ -650,11 +643,10 @@ pub fn expand_path(path: &str) -> String {
         }
     }
 
-    if let Some(rest) = out.strip_prefix("~/") {
-        if let Ok(home) = std::env::var("USERPROFILE") {
+    if let Some(rest) = out.strip_prefix("~/")
+        && let Ok(home) = std::env::var("USERPROFILE") {
             return format!("{home}\\{}", rest.replace('/', "\\"));
         }
-    }
     out.replace('/', "\\")
 }
 

@@ -121,11 +121,7 @@ pub fn deliver_text(
             &NEVER_STOP,
             &NEVER_PAUSED,
         )
-        .map(|_| Delivery::Unicode)
-        .map_err(|e| {
-            // Unicode 被拒（自绘控件不认 WM_CHAR）→ 交给调用方决定是否重试
-            e
-        }),
+        .map(|_| Delivery::Unicode),
         Delivery::Paste => typer::paste_text(&mut enigo, text, target, 500, &NEVER_STOP, &NEVER_PAUSED)
             .map(|_| Delivery::Paste),
     }

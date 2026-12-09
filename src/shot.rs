@@ -81,12 +81,11 @@ impl Bitmap {
                 self.height
             ));
         }
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| format!("创建目录失败（{}）：{e}", parent.display()))?;
             }
-        }
 
         let mut buf: Vec<u8> = Vec::new();
         {
@@ -106,7 +105,7 @@ impl Bitmap {
     /// 全黑？用于判断 `PrintWindow` 是否只是交了一张空图。
     fn is_all_black(&self) -> bool {
         self.rgba
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0)
     }
 }

@@ -483,101 +483,81 @@ fn escape_control(s: &str) -> String {
     }
     out
 }
-/// 把字符串安全地变成 JSON 字符串字面量。
+/// JSON 里的一步。
 ///
-/// 不能用 Rust 的 `{:?}`：它会把控制字符写成 `\u{1b}`，那不是合法 JSON
-/// （JSON 要求 `\u001b`）。一份带控制字符的 note/error 就能让整份输出解析失败。
-fn jstr(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
-}
-fn print_json(report: &RunReport, plan: &[String]) {
-    // 手写而不是 derive：输出字段是给人和脚本看的稳定契约，改动要显式
-    let mut out = String::new();
-    out.push_str("{\n");
-    // 「将要执行」的计划：脚本只收 stdout，所以必须进 JSON，不能只走 stderr
-    out.push_str("  \"plan\": [\n");
-    for (i, line) in plan.iter().enumerate() {
-        let comma = if i + 1 < plan.len() { "," } else { "" };
-        // 必须用 JSON 自己的转义：Rust Debug 会输出 \u{1b}，那不是合法 JSON
-        let quoted = serde_json::to_string(line).unwrap_or_else(|_| "\"\"".to_string());
-        out.push_str(&format!("    {quoted}{comma}\n"));
-    }
-    out.push_str("  ],\n");
-    out.push_str(&format!("  \"ok\": {},\n", report.ok));
-    out.push_str(&format!("  \"flowName\": {},\n", jstr(&report.flow_name)));
-    out.push_str(&format!("  \"elapsedMs\": {},\n", report.elapsed_ms));
-    out.push_str(&format!("  \"expectSkippedCount\": {},\n", report.expect_skipped()));
-    out.push_str(&format!("  \"skippedCount\": {},\n", report.steps.iter().filter(|s| s.skipped).count()));
-    out.push_str(&format!(
-        "  \"error\": {},\n",
-        report
-            .error
-            .as_ref()
-            .map(|e| jstr(e))
-            .unwrap_or_else(|| "null".into())
-    ));
-    out.push_str("  \"steps\": [\n");
-    for (i, s) in report.steps.iter().enumerate() {
-        out.push_str("    {");
-        out.push_str(&format!("\"index\": {},", s.index));
-        out.push_str(&format!("\"note\": {},", jstr(&s.note)));
-        out.push_str(&format!(
-            "\"origin\": {},",
-            s.origin
-                .as_ref()
-                .map(|o| jstr(o))
-                .unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!("\"pre\": {},", jstr(&s.pre)));
-        out.push_str(&format!(
-            "\"target\": {},",
-            s.target.map(|h| h.to_string()).unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!(
-            "\"delivery\": {},",
-            s.delivery
-                .map(|d| format!("{:?}", d.name()))
-                .unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!(
-            "\"expectOk\": {},",
-            s.expect.as_ref().map(|o| o.ok.to_string()).unwrap_or_else(|| "null".into())
-        ));
-        // 试运行时 expectOk 是 null，脚本需要另一个字段区分"没验证"与"没期望"
-        out.push_str(&format!("\"expectSkipped\": {},", s.expect_skipped));
-        out.push_str(&format!("\"skipped\": {},", s.skipped));
-        out.push_str(&format!(
-            "\"envAtFailure\": {},",
-            s.env_at_failure
-                .as_ref()
-                .map(|e| jstr(e))
-                .unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!(
-            "\"expectDetail\": {},",
-            s.expect
-                .as_ref()
-                .map(|o| format!("{:?}", o.detail))
-                .unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!(
-            "\"error\": {},",
-            s.error
-                .as_ref()
-                .map(|e| jstr(e))
-                .unwrap_or_else(|| "null".into())
-        ));
-        out.push_str(&format!("\"elapsedMs\": {}", s.elapsed_ms));
-        out.push('}');
-        if i + 1 < report.steps.len() {
-            out.push(',');
-        }
-        out.push('\n');
-    }
-    out.push_str("  ]\n}");
-    println!("{out}");
+/// 用 derive 而不是手拼字符串：手拼时 `expectDetail` 用了 Rust 的 `{:?}`，
+/// 控制字符会写成 `\u{1b}`——那不是合法 JSON，一份带控制字符的输出就能让别人解析失败。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonStep<'a> {
+    index: usize,
+    note: &'a str,
+    origin: Option<&'a str>,
+    pre: &'a str,
+    target: Option<i64>,
+    delivery: Option<&'a str>,
+    expect_ok: Option<bool>,
+    expect_skipped: bool,
+    skipped: bool,
+    env_at_failure: Option<&'a str>,
+    expect_detail: Option<&'a str>,
+    error: Option<&'a str>,
+    elapsed_ms: u128,
 }
 
+/// `--json` 的整份输出。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsonOut<'a> {
+    /// 「将要执行」的计划：脚本通常只收 stdout，披露必须进 JSON
+    plan: &'a [String],
+    ok: bool,
+    flow_name: &'a str,
+    elapsed_ms: u128,
+    expect_skipped_count: usize,
+    skipped_count: usize,
+    error: Option<&'a str>,
+    steps: Vec<JsonStep<'a>>,
+}
+
+/// 生成 JSON 文本（与打印分开，方便测试）。
+fn json_string(report: &RunReport, plan: &[String]) -> String {
+    let steps: Vec<JsonStep> = report
+        .steps
+        .iter()
+        .map(|s| JsonStep {
+            index: s.index,
+            note: &s.note,
+            origin: s.origin.as_deref(),
+            pre: &s.pre,
+            target: s.target,
+            delivery: s.delivery.map(|d| d.name()),
+            expect_ok: s.expect.as_ref().map(|o| o.ok),
+            expect_skipped: s.expect_skipped,
+            skipped: s.skipped,
+            env_at_failure: s.env_at_failure.as_deref(),
+            expect_detail: s.expect.as_ref().map(|o| o.detail.as_str()),
+            error: s.error.as_deref(),
+            elapsed_ms: s.elapsed_ms,
+        })
+        .collect();
+
+    let out = JsonOut {
+        plan,
+        ok: report.ok,
+        flow_name: &report.flow_name,
+        elapsed_ms: report.elapsed_ms,
+        expect_skipped_count: report.expect_skipped(),
+        skipped_count: report.steps.iter().filter(|s| s.skipped).count(),
+        error: report.error.as_deref(),
+        steps,
+    };
+    serde_json::to_string_pretty(&out).unwrap_or_else(|e| format!("{{\"error\": \"序列化失败：{e}\"}}"))
+}
+
+fn print_json(report: &RunReport, plan: &[String]) {
+    println!("{}", json_string(report, plan));
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,10 +574,20 @@ mod tests {
     }
 
     #[test]
-    fn jstr_makes_valid_json_for_control_chars() {
-        let s = "含\u{1b}控制字符";
-        let q = jstr(s);
-        let v: serde_json::Value = serde_json::from_str(&q).expect("必须是合法 JSON");
-        assert_eq!(v.as_str().unwrap(), s);
+    fn json_output_is_valid_even_with_control_chars() {
+        // 曾经的 bug：手拼 JSON + Rust {:?} 转义（\u{1b}），带控制字符就整份解析失败
+        let report = RunReport {
+            flow_name: "含\u{1b}名字".into(),
+            steps: vec![],
+            ok: true,
+            elapsed_ms: 1,
+            error: Some("错误里也有\u{1b}".into()),
+        };
+        let plan = vec!["[1] 睡 1 ms".to_string(), "含\n换行".to_string()];
+        let s = json_string(&report, &plan);
+        let v: serde_json::Value = serde_json::from_str(&s).expect("必须是合法 JSON");
+        assert_eq!(v["flowName"], "含\u{1b}名字");
+        assert_eq!(v["plan"][1], "含\n换行");
+        assert!(s.contains("\\u001b"), "控制字符应该是 JSON 自己的转义：{s}");
     }
 }
