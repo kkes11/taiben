@@ -1,6 +1,6 @@
 [package]
 name = "taiben"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 description = "台本：声明式动作编排引擎（前置条件 → 动作 → 期望），跑完自证成功"
 license = "MIT"

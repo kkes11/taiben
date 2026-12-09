@@ -440,14 +440,8 @@ fn do_action(
         }
 
         Action::Click { x, y, button, count } => {
-            match (x, y) {
-                (Some(x), Some(y)) => {
-                    // 移动会自证（回读光标）；点位不对就别点了，免得点错地方。
-                    crate::input::mouse::move_to(*x, *y)?;
-                }
-                (None, None) => {}
-                _ => return Err("click 的 x 和 y 必须同时给，或者同时省略".into()),
-            }
+            // 移动会自证（回读光标）；点位不对就别点了，免得点错地方。
+            crate::input::mouse::move_to(*x, *y)?;
             crate::input::mouse::click(*button, *count)?;
             Ok(None)
         }

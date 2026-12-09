@@ -14,11 +14,11 @@
 use std::process::ExitCode;
 
 use taiben::compose;
+use taiben::explain;
 use taiben::env::InputEnv;
 use taiben::input::win;
 use taiben::pattern::WindowPattern;
 use taiben::runner::{self, RunOptions, RunReport};
-use taiben::safety;
 
 const USAGE: &str = "\
 台本（taiben）：声明式动作编排引擎
@@ -29,14 +29,13 @@ const USAGE: &str = "\
                                     截图（全屏，或只截匹配到的那个窗口）
   taiben explain <流程文件>         把展开后的真实动作摆出来（不执行）
   taiben validate <流程文件>        只解析与校验，不执行
-  taiben run <流程文件> [--dry-run] [--json] [--from <步号>] [--yes]
+  taiben run <流程文件> [--dry-run] [--json] [--from <步号>]
 
 选项:
   --match <模式>   额外按模式列出匹配窗口（支持 A|B 多候选）
   --dry-run        执行到「探测完环境」为止，不真的注入
   --json           以 JSON 输出结果（便于脚本处理）
   --from <步号>    run 专用：从第 N 步开始跑（1 起算），前面的步骤标记「跳过」不执行。
-  --yes            确认执行「危险」步骤（删除/结束进程/点在光标当前位置）。不给就跑不了。
                    调试长流程时改第 8 步不必重跑前 7 步。
   --window <模式>  shot 专用：只截匹配到的窗口（被遮挡也能截），不传则截全屏
   --out <路径>     shot 专用：输出 PNG 路径，默认写到临时目录
@@ -290,7 +289,6 @@ fn cmd_run(args: &[String]) -> ExitCode {
     };
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let as_json = args.iter().any(|a| a == "--json");
-    let yes = args.iter().any(|a| a == "--yes");
     let from = match arg_value(args, "--from") {
         None => None,
         Some(s) => match s.parse::<usize>() {
@@ -311,32 +309,38 @@ fn cmd_run(args: &[String]) -> ExitCode {
         }
     };
 
-    // 跑之前把风险摆出来：危险步骤没有 --yes 就不跑。
-    // 理由：shell 会真的执行程序、click 会真的点下去，而这两件事都没有撤销。
-    let findings = safety::scan(&flow);
-    let dangerous: Vec<&safety::Finding> =
-        findings.iter().filter(|f| f.risk == safety::Risk::Dangerous).collect();
-    if !findings.is_empty() {
-        // --json 时走 stderr：不能因为"输出给脚本"就把风险藏起来
-        let mut text = format!("⚠ 这份流程有 {} 步需要留意：\n", findings.len());
-        for f in &findings {
-            text.push_str(&format!(
-                "     [{:>2}] {} · {} —— {}\n",
-                f.step,
-                f.risk.label(),
-                f.what,
-                f.why
-            ));
+    // 跑之前把**将要执行的每一步**摆出来。
+    //
+    // 这里刻意不做"危不危险"的分类：词表永远不全，而分类会给人虚假的安全感。
+    // 真正有效的是**把命令原文和执行落点摆到眼前**——人能一眼看懂 `del /q`，
+    // 比我猜十次可靠。所以：不拦，但一定显示。
+    // 计划既是给人看的，也是给脚本看的：--json 时必须进 JSON，
+    // 否则"只收 stdout"的调用方根本看不到披露。
+    let plan_lines: Vec<String> = {
+        let start = from.unwrap_or(1).max(1);
+        let mut out: Vec<String> = Vec::new();
+        for (i, step) in flow.steps.iter().enumerate() {
+            let n = i + 1;
+            if n < start {
+                continue;
+            }
+            out.push(format!("[{n}] {}", explain::describe_action_full(&step.action)));
+            // pre / expect 里也可能执行程序，同样要摊开
+            for c in explain::hidden_commands(step) {
+                out.push(format!("    └ {c}"));
+            }
         }
-        if as_json { eprint!("{text}"); } else { print!("{text}"); }
-    }
-    if !dangerous.is_empty() && !dry_run && !yes {
-        eprintln!(
-            "  ❌ 其中有 {} 步属于「危险」：可能删除/移动文件、结束进程，或点在不可预知的位置。",
-            dangerous.len()
+        out
+    };
+    if !as_json && !plan_lines.is_empty() {
+        println!(
+            "📋 将要执行 {} 步{}：",
+            plan_lines.iter().filter(|l| l.starts_with('[')).count(),
+            if dry_run { "（试运行：不注入、不判期望）" } else { "" }
         );
-        eprintln!("     确认要跑就加 --yes；只想看它会做什么，先 explain 或 --dry-run。");
-        return ExitCode::FAILURE;
+        for l in &plan_lines {
+            println!("     {l}");
+        }
     }
 
     if !as_json {
@@ -360,7 +364,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
     let report = runner::run(&flow, &RunOptions { dry_run, from });
 
     if as_json {
-        print_json(&report);
+        print_json(&report, &plan_lines);
     } else {
         print_human(&report);
     }
@@ -439,10 +443,17 @@ fn print_human(report: &RunReport) {
     }
 }
 
-fn print_json(report: &RunReport) {
+fn print_json(report: &RunReport, plan: &[String]) {
     // 手写而不是 derive：输出字段是给人和脚本看的稳定契约，改动要显式
     let mut out = String::new();
     out.push_str("{\n");
+    // 「将要执行」的计划：脚本只收 stdout，所以必须进 JSON，不能只走 stderr
+    out.push_str("  \"plan\": [\n");
+    for (i, line) in plan.iter().enumerate() {
+        let comma = if i + 1 < plan.len() { "," } else { "" };
+        out.push_str(&format!("    {line:?}{comma}\n"));
+    }
+    out.push_str("  ],\n");
     out.push_str(&format!("  \"ok\": {},\n", report.ok));
     out.push_str(&format!("  \"flowName\": {:?},\n", report.flow_name));
     out.push_str(&format!("  \"elapsedMs\": {},\n", report.elapsed_ms));

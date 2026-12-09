@@ -194,15 +194,17 @@ pub enum Action {
     /// 在副屏上方时 y 是负数。坐标不在虚拟桌面内会直接报错。
     Move { x: i32, y: i32 },
 
-    /// 点击鼠标；给了 `x` / `y` 就先移过去再点。
+    /// 点击鼠标：**先移过去（会自证），再点**。坐标必填。
+    ///
+    /// 为什么必须给坐标：不给坐标就是"点在光标当前所在处"——那里是什么由屏幕决定，
+    /// 写流程的人和跑流程的人都无法预判。**看不出来落点的操作，干脆不提供。**
     ///
     /// 移动会**自证**（回读光标位置）：Windows 会把来自低权限进程的鼠标事件
     /// 静默丢弃（UIPI），不自己验一下就会"看起来点了、其实没点"。
     Click {
-        #[serde(default)]
-        x: Option<i32>,
-        #[serde(default)]
-        y: Option<i32>,
+        /// 屏幕坐标（物理像素；多屏时按整个虚拟桌面算，副屏在左/上时是负数）
+        x: i32,
+        y: i32,
         #[serde(default)]
         button: MouseButton,
         /// 连点次数（2 = 双击）
@@ -696,6 +698,13 @@ mod tests {
         assert!(err.contains("Expect") || err.contains("unknown"), "{err}");
     }
 
+    #[test]
+    fn click_requires_coordinates() {
+        // 不给坐标 = 点在"当前位置"，落点不可预判，所以 schema 层就不允许
+        let bad = r#"{ "kind":"taiben/flow","version":1,"steps":[
+            { "action":{"kind":"click"} } ] }"#;
+        assert!(parse(bad).is_err(), "click 不带 x/y 应该解析失败");
+    }
     #[test]
     fn use_requires_version_2() {
         // 用了 use 却还写 version 1：解析会停在 "unknown variant"，看不出该升级；所以要拒绝

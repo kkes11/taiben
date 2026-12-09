@@ -16,7 +16,7 @@
 //! 判据：`explain` 的输出**足以让人在跑之前判断这份流程安不安全**。
 //! 所以它必须包含四样：每步的来源、前置条件、实际动作、期望。
 
-use crate::flow::{Action, Expect, Flow, Pre};
+use crate::flow::{Action, Expect, Flow, Pre, Step};
 
 /// 渲染成人读的表。
 pub fn render(flow: &Flow) -> String {
@@ -55,12 +55,6 @@ pub fn render(flow: &Flow) -> String {
             describe_pre(&step.pre, step.action.needs_window())
         ));
         out.push_str(&format!("     动作：{}\n", describe_action(&step.action)));
-        // 风险不藏在细节里：explain 本来就是"跑之前看一眼"的工具，
-        // 危险/注意的动作要在这里就显形。
-        let (risk, why) = crate::safety::classify_action(&step.action);
-        if risk != crate::safety::Risk::Safe {
-            out.push_str(&format!("     ⚠ {}：{}\n", risk.label(), why));
-        }
         out.push_str(&format!("     期望：{}\n", describe_expect(&step.expect)));
     }
 
@@ -111,6 +105,23 @@ fn json_opt(v: &Option<String>) -> String {
     }
 }
 
+/// 这一步在**等**和**验**的时候会执行的命令。
+///
+/// 为什么单独列出来：执行计划如果只写 action，`pre.until` 里的 shell 和
+/// `expect.shell` 就会藏起来——而它们同样会真的执行程序。
+/// 披露既然是我唯一的安全机制，就不能漏这两处。
+pub fn hidden_commands(step: &Step) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Pre::Until { expect, .. } = &step.pre {
+        if let Expect::Shell { program, args, .. } = expect {
+            out.push(format!("等待时执行：{} {}", program, args.join(" ")));
+        }
+    }
+    if let Expect::Shell { program, args, .. } = &step.expect {
+        out.push(format!("验证时执行：{} {}", program, args.join(" ")));
+    }
+    out
+}
 fn describe_pre(pre: &Pre, needs_window: bool) -> String {
     match pre {
         Pre::None => if needs_window {
@@ -144,10 +155,23 @@ fn describe_pre(pre: &Pre, needs_window: bool) -> String {
     }
 }
 
+/// 动作的人话描述（长文本截断到 60 字符，适合 `explain` 的摘要）。
 pub fn describe_action(action: &Action) -> String {
+    describe_action_inner(action, true)
+}
+
+/// 动作的人话描述，**不截断**。
+///
+/// 给"将要执行"的计划用：计划是安全披露，文本被截掉一半就等于没披露——
+/// 一条 88 字符的命令，前 60 字符看不出它要删什么。
+pub fn describe_action_full(action: &Action) -> String {
+    describe_action_inner(action, false)
+}
+
+fn describe_action_inner(action: &Action, truncate_text: bool) -> String {
     match action {
         Action::Text { text, submit } => {
-            let t = if text.chars().count() > 60 {
+            let t = if truncate_text && text.chars().count() > 60 {
                 format!("{}…", text.chars().take(60).collect::<String>())
             } else {
                 text.clone()
@@ -166,12 +190,17 @@ pub fn describe_action(action: &Action) -> String {
             args,
             wait,
             expect_exit_code,
+            cwd,
             ..
         } => {
             let mut s = format!("启动 {program}");
             if !args.is_empty() {
                 s.push(' ');
                 s.push_str(&args.join(" "));
+            }
+            // 工作目录决定"同一个命令动的是哪里的文件"，必须写出来
+            if let Some(d) = cwd {
+                s.push_str(&format!("（在 {d} 下）"));
             }
             if matches!(wait, Some(false)) {
                 s.push_str("（不等退出）");
@@ -189,10 +218,7 @@ pub fn describe_action(action: &Action) -> String {
                 crate::flow::MouseButton::Middle => "中键",
             };
             let times = if *count > 1 { format!(" {count} 次") } else { String::new() };
-            match (x, y) {
-                (Some(x), Some(y)) => format!("把鼠标移到 ({x}, {y}) 后{b}点击{times}"),
-                _ => format!("{b}点击{times}（当前位置）"),
-            }
+            format!("把鼠标移到 ({x}, {y}) 后{b}点击{times}")
         }
         Action::Scroll { notches, horizontal } => {
             format!("{}滚动 {notches} 格", if *horizontal { "横向" } else { "纵向" })
@@ -312,6 +338,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn plan_description_keeps_full_text_and_cwd() {
+        // 计划是安全披露：长文本不能截断，工作目录必须写出来。
+        let long_text = "del /q /s C:\\a\\b c d e f g h i j k l m n o p q r s t u v w x y z";
+        let a = Action::Text { text: long_text.into(), submit: "Enter".into() };
+        let full = describe_action_full(&a);
+        assert!(full.contains("q r s t u v w x y z"), "完整文本被截断了：{full}");
+
+        let short = describe_action(&a);
+        assert!(short.contains('…'), "摘要版应当截断");
+
+        let sh = Action::Shell {
+            program: "cmd.exe".into(),
+            args: vec!["/c".into(), "del".into(), "x.txt".into()],
+            wait: None,
+            timeout_ms: None,
+            expect_exit_code: None,
+            cwd: Some("D:\\重要数据".into()),
+        };
+        let d = describe_action_full(&sh);
+        assert!(d.contains("重要数据"), "工作目录必须被披露：{d}");
+    }
+    #[test]
+    fn hidden_commands_sees_expect_shell() {
+        let f = super::super::flow::parse(
+            r#"{ "kind":"taiben/flow","version":3,"steps":[
+                 { "action":{"kind":"sleep","ms":1},
+                   "expect":{"kind":"shell","program":"cmd.exe","args":["/c","type","x"]} } ] }"#,
+        )
+        .unwrap();
+        let cmds = hidden_commands(&f.steps[0]);
+        assert!(
+            cmds.iter().any(|c| c.contains("验证时执行") && c.contains("type")),
+            "验证阶段的命令必须被披露：{cmds:?}"
+        );
+    }
+
+    #[test]
+    fn hidden_commands_sees_pre_until_shell() {
+        let f = super::super::flow::parse(
+            r#"{ "kind":"taiben/flow","version":3,"steps":[
+                 { "pre":{"kind":"until","expect":{"kind":"shell","program":"cmd.exe","args":["/c","dir"]}},
+                   "action":{"kind":"sleep","ms":1} } ] }"#,
+        )
+        .unwrap();
+        let cmds = hidden_commands(&f.steps[0]);
+        assert!(
+            cmds.iter().any(|c| c.contains("等待时执行") && c.contains("dir")),
+            "等待阶段的命令必须被披露：{cmds:?}"
+        );
+    }
     #[test]
     fn render_marks_subflow_steps_and_counts_them() {
         // 这是 explain 存在的理由：能看出哪几步来自别的文件
