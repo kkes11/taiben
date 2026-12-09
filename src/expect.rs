@@ -259,13 +259,20 @@ fn compare_exact(what: &str, want: &str, actual: &str) -> Outcome {
 
 /// 剪贴板断言：读一次（带重试），再交给纯函数判断。
 fn check_clipboard(equals: Option<&str>, contains: Option<&str>) -> Outcome {
-    let wanted_something = equals.is_some() || contains.is_some();
+    // 三种语义，必须分清：
+    //   - 无条件            → 要求"有文本"（空剪贴板 = 不成立）
+    //   - equals == Some("") → 要求"为空"（空剪贴板 = 成立）
+    //   - 其它条件          → 空剪贴板 = 不成立
+    // 曾经无条件时空剪贴板也 pass，等于断言恒真；`--empty` 又反过来失败。
+    let want_empty = matches!(equals, Some(""));
+    let require_text = !want_empty && equals.is_none() && contains.is_none();
     match read_clipboard_with_retry() {
-        // 「剪贴板里没有文本」是**确定的不成立**，不是"读不到"
-        Ok(None) if wanted_something => {
-            Outcome::fail("剪贴板里没有文本（是空的，或内容不是文本）".to_string())
+        Ok(None) if want_empty => Outcome::pass("剪贴板里没有文本（符合「为空」）".to_string()),
+        Ok(None) if require_text => {
+            Outcome::fail("剪贴板里没有文本（要求有文本）".to_string())
         }
-        Ok(None) => Outcome::pass("剪贴板里没有文本"),
+        // 「剪贴板里没有文本」是**确定的不成立**，不是"读不到"
+        Ok(None) => Outcome::fail("剪贴板里没有文本（是空的，或内容不是文本）".to_string()),
         Ok(Some(text)) => judge_text("剪贴板内容", equals, contains, &text),
         Err(e) => Outcome::fail(e),
     }

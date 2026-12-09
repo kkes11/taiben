@@ -287,12 +287,35 @@ fn cmd_run(args: &[String]) -> ExitCode {
         eprintln!("run 需要一个流程文件路径");
         return ExitCode::FAILURE;
     };
+    // 不认识的选项必须报错。
+    // 教训：`--dryrun`（拼错）会被静默忽略，于是"以为试运行"变成了**真跑**。
+    const RUN_FLAGS: &[&str] = &["--dry-run", "--json", "--from"];
+    let unknown: Vec<&str> = args
+        .iter()
+        .skip(1)
+        .map(|s| s.as_str())
+        .filter(|a| a.starts_with("--") && !RUN_FLAGS.contains(a))
+        .collect();
+    if !unknown.is_empty() {
+        eprintln!("不认识的选项：{}（run 支持 --dry-run / --json / --from）", unknown.join(" "));
+        return ExitCode::FAILURE;
+    }
+
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let as_json = args.iter().any(|a| a == "--json");
+    // --from 后面必须真的有值（否则会静默当成"没写"）
+    if args.iter().any(|a| a == "--from") && arg_value(args, "--from").is_none() {
+        eprintln!("--from 后面缺少步号");
+        return ExitCode::FAILURE;
+    }
     let from = match arg_value(args, "--from") {
         None => None,
         Some(s) => match s.parse::<usize>() {
-            Ok(n) => Some(n),
+            Ok(n) if n >= 1 => Some(n),
+            Ok(_) => {
+                eprintln!("--from 从 1 起算，不能是 0");
+                return ExitCode::FAILURE;
+            }
             Err(_) => {
                 eprintln!("--from 需要一个步号（从 1 起算）");
                 return ExitCode::FAILURE;
@@ -339,7 +362,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
             if dry_run { "（试运行：不注入、不判期望）" } else { "" }
         );
         for l in &plan_lines {
-            println!("     {l}");
+            println!("     {}", escape_control(l));
         }
     }
 
@@ -443,6 +466,30 @@ fn print_human(report: &RunReport) {
     }
 }
 
+/// 把控制字符变成可见转义。
+///
+/// 为什么必须做：命令原文里可以藏 ESC / 换行 / 回车。
+/// 直接打印的话，一条命令就能**伪造出额外的计划行**，或者用终端控制序列改写屏幕内容。
+fn escape_control(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+/// 把字符串安全地变成 JSON 字符串字面量。
+///
+/// 不能用 Rust 的 `{:?}`：它会把控制字符写成 `\u{1b}`，那不是合法 JSON
+/// （JSON 要求 `\u001b`）。一份带控制字符的 note/error 就能让整份输出解析失败。
+fn jstr(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+}
 fn print_json(report: &RunReport, plan: &[String]) {
     // 手写而不是 derive：输出字段是给人和脚本看的稳定契约，改动要显式
     let mut out = String::new();
@@ -451,11 +498,13 @@ fn print_json(report: &RunReport, plan: &[String]) {
     out.push_str("  \"plan\": [\n");
     for (i, line) in plan.iter().enumerate() {
         let comma = if i + 1 < plan.len() { "," } else { "" };
-        out.push_str(&format!("    {line:?}{comma}\n"));
+        // 必须用 JSON 自己的转义：Rust Debug 会输出 \u{1b}，那不是合法 JSON
+        let quoted = serde_json::to_string(line).unwrap_or_else(|_| "\"\"".to_string());
+        out.push_str(&format!("    {quoted}{comma}\n"));
     }
     out.push_str("  ],\n");
     out.push_str(&format!("  \"ok\": {},\n", report.ok));
-    out.push_str(&format!("  \"flowName\": {:?},\n", report.flow_name));
+    out.push_str(&format!("  \"flowName\": {},\n", jstr(&report.flow_name)));
     out.push_str(&format!("  \"elapsedMs\": {},\n", report.elapsed_ms));
     out.push_str(&format!("  \"expectSkippedCount\": {},\n", report.expect_skipped()));
     out.push_str(&format!("  \"skippedCount\": {},\n", report.steps.iter().filter(|s| s.skipped).count()));
@@ -464,22 +513,22 @@ fn print_json(report: &RunReport, plan: &[String]) {
         report
             .error
             .as_ref()
-            .map(|e| format!("{e:?}"))
+            .map(|e| jstr(e))
             .unwrap_or_else(|| "null".into())
     ));
     out.push_str("  \"steps\": [\n");
     for (i, s) in report.steps.iter().enumerate() {
         out.push_str("    {");
         out.push_str(&format!("\"index\": {},", s.index));
-        out.push_str(&format!("\"note\": {:?},", s.note));
+        out.push_str(&format!("\"note\": {},", jstr(&s.note)));
         out.push_str(&format!(
             "\"origin\": {},",
             s.origin
                 .as_ref()
-                .map(|o| format!("{o:?}"))
+                .map(|o| jstr(o))
                 .unwrap_or_else(|| "null".into())
         ));
-        out.push_str(&format!("\"pre\": {:?},", s.pre));
+        out.push_str(&format!("\"pre\": {},", jstr(&s.pre)));
         out.push_str(&format!(
             "\"target\": {},",
             s.target.map(|h| h.to_string()).unwrap_or_else(|| "null".into())
@@ -501,7 +550,7 @@ fn print_json(report: &RunReport, plan: &[String]) {
             "\"envAtFailure\": {},",
             s.env_at_failure
                 .as_ref()
-                .map(|e| format!("{e:?}"))
+                .map(|e| jstr(e))
                 .unwrap_or_else(|| "null".into())
         ));
         out.push_str(&format!(
@@ -515,7 +564,7 @@ fn print_json(report: &RunReport, plan: &[String]) {
             "\"error\": {},",
             s.error
                 .as_ref()
-                .map(|e| format!("{e:?}"))
+                .map(|e| jstr(e))
                 .unwrap_or_else(|| "null".into())
         ));
         out.push_str(&format!("\"elapsedMs\": {}", s.elapsed_ms));
@@ -527,4 +576,28 @@ fn print_json(report: &RunReport, plan: &[String]) {
     }
     out.push_str("  ]\n}");
     println!("{out}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_control_hides_esc_and_newlines() {
+        // 计划行里藏 ESC 能改写终端、藏换行能伪造出额外的一行
+        let forged = "启动 cmd.exe /c echo \u{1b}[2KFAKE\n[9] 启动 cmd.exe /c del /q C:\\demo-dir";
+        let out = escape_control(forged);
+        assert!(!out.contains('\u{1b}'), "裸 ESC 必须被转义：{out:?}");
+        assert!(!out.contains('\n'), "裸换行必须被转义：{out:?}");
+        assert!(out.contains("\\u{1b}"));
+        assert!(out.contains("\\n"));
+    }
+
+    #[test]
+    fn jstr_makes_valid_json_for_control_chars() {
+        let s = "含\u{1b}控制字符";
+        let q = jstr(s);
+        let v: serde_json::Value = serde_json::from_str(&q).expect("必须是合法 JSON");
+        assert_eq!(v.as_str().unwrap(), s);
+    }
 }

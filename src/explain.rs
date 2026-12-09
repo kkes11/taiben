@@ -105,6 +105,21 @@ fn json_opt(v: &Option<String>) -> String {
     }
 }
 
+/// 一条命令行的人话形式：`程序 参数…（在 cwd 下）`。
+///
+/// cwd 必须写出来：同一个 `del x.txt`，换个目录删的是不同文件。
+/// 以前 `action.shell` 写了 cwd，而 `pre`/`expect` 里的 shell 漏了。
+fn shell_line(program: &str, args: &[String], cwd: Option<&str>) -> String {
+    let mut s = program.to_string();
+    if !args.is_empty() {
+        s.push(' ');
+        s.push_str(&args.join(" "));
+    }
+    if let Some(d) = cwd {
+        s.push_str(&format!("（在 {d} 下）"));
+    }
+    s
+}
 /// 这一步在**等**和**验**的时候会执行的命令。
 ///
 /// 为什么单独列出来：执行计划如果只写 action，`pre.until` 里的 shell 和
@@ -113,12 +128,12 @@ fn json_opt(v: &Option<String>) -> String {
 pub fn hidden_commands(step: &Step) -> Vec<String> {
     let mut out = Vec::new();
     if let Pre::Until { expect, .. } = &step.pre {
-        if let Expect::Shell { program, args, .. } = expect {
-            out.push(format!("等待时执行：{} {}", program, args.join(" ")));
+        if let Expect::Shell { program, args, cwd, .. } = expect {
+            out.push(format!("等待时执行：{}", shell_line(program, args, cwd.as_deref())));
         }
     }
-    if let Expect::Shell { program, args, .. } = &step.expect {
-        out.push(format!("验证时执行：{} {}", program, args.join(" ")));
+    if let Expect::Shell { program, args, cwd, .. } = &step.expect {
+        out.push(format!("验证时执行：{}", shell_line(program, args, cwd.as_deref())));
     }
     out
 }
@@ -341,7 +356,7 @@ mod tests {
     #[test]
     fn plan_description_keeps_full_text_and_cwd() {
         // 计划是安全披露：长文本不能截断，工作目录必须写出来。
-        let long_text = "del /q /s C:\\a\\b c d e f g h i j k l m n o p q r s t u v w x y z";
+        let long_text = "del /q /s C:\\demo\\a b c d e f g h i j k l m n o p q r s t u v w x y z";
         let a = Action::Text { text: long_text.into(), submit: "Enter".into() };
         let full = describe_action_full(&a);
         assert!(full.contains("q r s t u v w x y z"), "完整文本被截断了：{full}");
@@ -355,10 +370,10 @@ mod tests {
             wait: None,
             timeout_ms: None,
             expect_exit_code: None,
-            cwd: Some("D:\\重要数据".into()),
+            cwd: Some("D:\\demo-dir".into()),
         };
         let d = describe_action_full(&sh);
-        assert!(d.contains("重要数据"), "工作目录必须被披露：{d}");
+        assert!(d.contains("demo-dir"), "工作目录必须被披露：{d}");
     }
     #[test]
     fn hidden_commands_sees_expect_shell() {

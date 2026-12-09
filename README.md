@@ -112,10 +112,10 @@ if check file x --equals y; then ...; fi
 
 ```text
 📋 将要执行 4 步：
-     [ 1] 启动 cmd.exe /c del /q %TEMP%\taiben-headless.txt 2>nul & exit /b 0
-     [ 2] 启动 cmd.exe /c ping -n 3 127.0.0.1 >nul & echo headless-ok>%TEMP%\...
-     [ 3] 睡 1 ms
-     [ 4] 睡 1 ms
+     [1] 启动 cmd.exe /c del /q %TEMP%\taiben-headless.txt 2>nul & exit /b 0
+     [2] 启动 cmd.exe /c ping -n 3 127.0.0.1 >nul & echo headless-ok>%TEMP%\...
+     [3] 睡 1 ms
+     [4] 睡 1 ms
 ▶ 开始执行「无人值守：先清场 → 异步写文件 → 等到它出现 → 用另一个命令验证」
 ```
 

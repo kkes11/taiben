@@ -45,13 +45,15 @@ fn usage() {
     println!();
     println!("  PowerShell 里要用退出码判断：check ...; if ($LASTEXITCODE -eq 0) {{ ... }}");
     println!("  不要写 if (check ...) —— 那判的是输出，不是退出码。");
-    println!("  check shell 会直接执行你给的命令（和你自己敲一样），没有二次确认。");
+    println!("  check shell 会直接执行你给的命令（和你自己敲一样），没有二次确认；");
+    println!("  但不带 --exit-code 时默认要求退出码 0。程序参数里以 -- 开头的暂不支持。");
 }
 
 fn run(args: &[String]) -> Result<ExitCode, String> {
     let Some(cmd) = args.first() else {
+        // 没给子命令是**用法错**，不是成功：脚本里 `check` 写漏了不能当通过
         usage();
-        return Ok(ExitCode::SUCCESS);
+        return Ok(ExitCode::from(2));
     };
     if cmd == "--help" || cmd == "-h" {
         usage();
@@ -153,6 +155,34 @@ fn exclusive(
     }
     Ok((a, b))
 }
+/// 同一个选项给了两次 → 报错（否则"以第一个为准"是静默变义）。
+fn reject_duplicates(rest: &[String]) -> Result<(), String> {
+    let mut seen: Vec<&str> = Vec::new();
+    for a in rest {
+        if a.starts_with("--") && a != "--" {
+            if seen.contains(&a.as_str()) {
+                return Err(format!("{a} 给了不止一次"));
+            }
+            seen.push(a);
+        }
+    }
+    Ok(())
+}
+/// 拒绝不认识的选项。
+///
+/// 为什么必须拒绝：`--EQUALS x`（大小写错）会被当成"没有 equals"，
+/// 断言就静默退化成"只检查文件存在"，还打印 ✅。**静默变义比报错危险得多。**
+fn reject_unknown_flags(rest: &[String], allowed: &[&str]) -> Result<(), String> {
+    for a in rest {
+        if a.starts_with("--") && a != "--" && !allowed.contains(&a.as_str()) {
+            return Err(format!(
+                "不认识的选项 {a}（这个子命令支持：{}）",
+                allowed.join(" / ")
+            ));
+        }
+    }
+    Ok(())
+}
 /// 每个"要带值"的 flag，都必须真的带一个值。
 ///
 /// 为什么单独查：PowerShell 在调用外部程序时**会丢掉空字符串参数**
@@ -184,13 +214,31 @@ fn check_dangling(args: &[String]) -> Result<(), String> {
 /// 把命令行变成 `Expect`。**纯函数**，所以能单测。
 fn parse(args: &[String]) -> Result<Expect, String> {
     let cmd = args[0].as_str();
-    let rest = &args[1..];
+    // 支持 --flag=value：PowerShell 用户常这么写，之前会被当成不认识的选项
+    let expanded: Vec<String> = args[1..]
+        .iter()
+        .flat_map(|a| match a.split_once('=') {
+            Some((k, v)) if k.starts_with("--") => vec![k.to_string(), v.to_string()],
+            _ => vec![a.clone()],
+        })
+        .collect();
+    let rest: &[String] = &expanded;
     check_dangling(rest)?;
+    if cmd != "shell" {
+        reject_duplicates(rest)?;
+    }
     let pos = positional(rest);
 
     match cmd {
         "file" => {
+            reject_unknown_flags(rest, &["--exists", "--absent", "--equals", "--contains", "--empty"])?;
+            if pos.len() > 1 {
+                return Err(format!("file 只接受一个路径，多给了：{}", pos[1..].join(" ")));
+            }
             let path = pos.first().ok_or("file 需要一个路径")?;
+            if rest.iter().any(|a| a == "--exists") && rest.iter().any(|a| a == "--absent") {
+                return Err("--exists 与 --absent 只能选一个".into());
+            }
             let exists = if rest.iter().any(|a| a == "--absent") {
                 Some(false)
             } else if rest.iter().any(|a| a == "--exists") {
@@ -213,6 +261,7 @@ fn parse(args: &[String]) -> Result<Expect, String> {
             Ok(Expect::File { path: (*path).to_string(), exists, equals, contains })
         }
         "clipboard" => {
+            reject_unknown_flags(rest, &["--equals", "--contains", "--empty"])?;
             let (mut equals, contains) = exclusive(
                 value(rest, "--equals").map(|s| s.to_string()),
                 value(rest, "--contains").map(|s| s.to_string()),
@@ -227,20 +276,24 @@ fn parse(args: &[String]) -> Result<Expect, String> {
             Ok(Expect::Clipboard { equals, contains })
         }
         "process" => {
+            reject_unknown_flags(rest, &["--running"])?;
             let name = pos.first().ok_or("process 需要一个 exe 名")?;
             let running = bool_value(rest, "--running")?;
             Ok(Expect::Process { name: (*name).to_string(), running })
         }
         "window" => {
+            reject_unknown_flags(rest, &["--present"])?;
             let pattern = pos.first().ok_or("window 需要一个匹配模式")?;
             let present = bool_value(rest, "--present")?;
             Ok(Expect::Window { pattern: (*pattern).to_string(), present })
         }
         "foreground" => {
+            reject_unknown_flags(rest, &[])?;
             let pattern = pos.first().ok_or("foreground 需要一个匹配模式")?;
             Ok(Expect::Foreground { pattern: (*pattern).to_string() })
         }
         "shell" => {
+            reject_unknown_flags(rest, &["--exit-code", "--stdout-contains"])?;
             let program = pos.first().ok_or("shell 需要一个程序")?;
             // 程序后面的、不属于 flag 的，都算参数
             let mut shell_args: Vec<String> = Vec::new();
@@ -253,6 +306,8 @@ fn parse(args: &[String]) -> Result<Expect, String> {
                     continue;
                 }
                 if a.starts_with("--") {
+                    // 已知选项在 reject_unknown_flags 里挡掉了，走到这里的只可能是
+                    // "--" 分隔符：原样传给程序
                     i += 1;
                     continue;
                 }
@@ -263,8 +318,10 @@ fn parse(args: &[String]) -> Result<Expect, String> {
                 }
                 i += 1;
             }
+            // 默认要求退出码 0：否则 `check shell cmd /c exit 3` 会打印"✅ 命令通过"，
+            // 而它其实失败了——那是"看起来验了，其实没验"。
             let exit_code = match value(rest, "--exit-code") {
-                None => None,
+                None => Some(0),
                 Some(s) => Some(
                     s.parse::<i32>()
                         .map_err(|_| format!("--exit-code 需要一个整数，收到 {s:?}"))?,
@@ -366,6 +423,20 @@ mod tests {
         assert!(out.contains("本行共 1000 字符"));
     }
 
+    #[test]
+    fn unknown_flag_is_an_error() {
+        // 大小写写错曾被静默忽略，断言退化成"文件存在"还报 ✅
+        assert!(parse(&v(&["file", "a.txt", "--EQUALS", "x"])).is_err());
+        assert!(parse(&v(&["file", "a.txt", "--nope"])).is_err());
+        assert!(parse(&v(&["shell", "cmd.exe", "/c", "echo", "hi", "--stdout-containsx", "hi"])).is_err());
+    }
+
+    #[test]
+    fn known_flags_still_parse() {
+        assert!(parse(&v(&["file", "a.txt", "--equals", "x"])).is_ok());
+        assert!(parse(&v(&["window", "cmd", "--present", "false"])).is_ok());
+        assert!(parse(&v(&["shell", "cmd.exe", "/c", "echo", "hi", "--stdout-contains", "hi"])).is_ok());
+    }
     #[test]
     fn dangling_flag_is_an_error() {
         // PowerShell 会吞掉空字符串参数，到程序里只剩 --equals
