@@ -75,6 +75,36 @@ see --window "cmd" --scale 0.5 --out shot.png    # 缩小一半
 输出三行：PNG 路径 / 截的是什么 / 尺寸与体积；没有匹配的窗口就退出码 1。
 它被单独拆出来，是因为"看一眼屏幕"和"编排一串动作"是两件不同的事。
 
+### 独立工具：`check`（断言一件事是否成立）
+
+把 `expect` 拆成独立命令，**任何脚本都能调用**——这是它存在的理由：
+
+```bash
+check file out.txt --equals "Hello World"
+check file out.txt --contains Hello
+check clipboard --equals "abc"
+check process notepad.exe --running false
+check window "记事本|Notepad"
+check shell cmd.exe /c exit 3 --exit-code 1
+```
+
+- 成立 → 退出码 **0**；不成立 → **1**；用法错 → **2**
+- 输出一行 `✅`/`❌`，失败时带具体差异（"第一个差异在第 12 个字节"）
+- 长内容会**截断**（避免一次断言失败把整份文件倒进终端）
+- 文件/剪贴板为空用 `--empty`——PowerShell 传不了空字符串参数，`--equals ""` 会被吞掉
+
+脚本里要判**退出码**，不是输出：
+
+```powershell
+check file x --equals y
+if ($LASTEXITCODE -eq 0) { ... }     # 不要写 if (check ...)：那判的是输出
+```
+
+```bash
+if check file x --equals y; then ...; fi
+```
+
+`check shell` 会**直接执行**你给的命令（和你自己在终端敲一样），没有二次确认。
 ### 安全：跑之前先看风险
 
 `shell` 会真的执行程序，`click` 会真的点下去——**这两件事都没有撤销**。所以：
